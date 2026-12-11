@@ -1,0 +1,19 @@
+# secrets: never commit these
+.env
+
+# python
+.venv/
+__pycache__/
+*.pyc
+
+# local data created by running the agent
+*.db
+*.db-journal
+report.md
+spotcheck_sheet.csv
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

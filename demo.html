@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <title>Research Agent demo</title>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 860px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+        }
+
+        input[type=text] {
+            width: 70%;
+            padding: .5rem;
+        }
+
+        button {
+            padding: .5rem 1rem;
+            cursor: pointer;
+        }
+
+        textarea {
+            width: 100%;
+            box-sizing: border-box;
+            padding: .5rem;
+        }
+
+        #approval {
+            border: 1px solid #999;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-radius: 6px;
+        }
+
+        #log li {
+            margin: .2rem 0;
+        }
+
+        #report {
+            white-space: pre-wrap;
+            background: #f6f6f6;
+            padding: 1rem;
+            border-radius: 6px;
+            color: #111;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Research Agent (demo page)</h1>
+
+    <input type="text" id="topic" value="Rooftop solar adoption for households in India">
+    <button id="start">Start</button>
+    <br><label><input type="checkbox" id="approve" checked> ask me to approve the plan first</label>
+
+    <div id="approval" hidden>
+        <h3>Approve or edit the sub-questions (one per line)</h3>
+        <textarea id="questions" rows="6"></textarea>
+        <p><button id="approveBtn">Approve and continue</button></p>
+    </div>
+
+    <h3>Progress</h3>
+    <ul id="log"></ul>
+
+    <h3>Report</h3>
+    <div id="report">(nothing yet)</div>
+
+    <script>
+        let source = null;
+        let runId = null;
+        const $ = (id) => document.getElementById(id);
+
+        function log(text) {
+            const li = document.createElement("li");
+            li.textContent = text;
+            $("log").appendChild(li);
+        }
+
+        function listen() {
+            if (source) source.close();
+            source = new EventSource("/runs/" + runId + "/events");
+            const on = (type, fn) => source.addEventListener(type, (e) => fn(JSON.parse(e.data)));
+
+            on("status", (d) => log("status: " + d.status));
+            on("plan", (d) => log("plan ready: " + d.sub_questions.length + " questions"));
+            on("approval_needed", (d) => {
+                $("questions").value = d.sub_questions.join("\n");
+                $("approval").hidden = false;
+                log("waiting for your approval");
+            });
+            on("plan_approved", (d) => log("plan approved (" + d.sub_questions.length + " questions)"));
+            on("research_done", (d) => log("researched (" + d.sources + " sources): " + d.question));
+            on("reflect", (d) => log(d.gaps.length ? "reflect: " + d.gaps.length + " gap(s) found" : "reflect: findings look sufficient"));
+            on("report_drafted", () => log("report drafted"));
+            on("verification_done", () => log("verification done"));
+            on("done", (d) => {
+                $("report").textContent = d.report;
+                log("done");
+                source.close();
+            });
+            on("run_error", (d) => {
+                log("ERROR: " + d.message);
+                source.close();
+            });
+        }
+
+        $("start").onclick = async () => {
+            $("log").innerHTML = "";
+            $("report").textContent = "(running...)";
+            $("approval").hidden = true;
+            const res = await fetch("/runs", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ topic: $("topic").value, require_approval: $("approve").checked }),
+            });
+            if (!res.ok) { log("could not start: " + (await res.text())); return; }
+            runId = (await res.json()).run_id;
+            log("run id: " + runId);
+            listen();
+        };
+
+        $("approveBtn").onclick = async () => {
+            const questions = $("questions").value.split("\n").map((q) => q.trim()).filter(Boolean);
+            $("approval").hidden = true;
+            const res = await fetch("/runs/" + runId + "/approve", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sub_questions: questions }),
+            });
+            if (!res.ok) log("approve failed: " + (await res.text()));
+        };
+    </script>
+</body>
+
+</html>
